@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}How the menu of {{ restaurant.name }} is read{% endblock %}
+{% block scripts %}<script src="/static/js/reading.js" type="module"></script>{% endblock %}
+{% block main %}
+<section class="intro">
+  <h1>From {{ restaurant.publishes }} to a menu</h1>
+  <p>First comes the text <a href="{{ website }}" target="_blank" rel="noopener">{{ restaurant.name }}</a> published, then what was made of it. Every line that lights up became part of the menu, and the rest was left out.</p>
+  <dl class="facts">
+    <div><dt>Fetched</dt><dd>{{ (reading.size / 1024) | round | int }} KB in {{ reading.fetch_ms }} ms</dd></div>
+    <div><dt>Found</dt><dd>{{ reading.text | length }} lines of text</dd></div>
+    <div><dt>Read</dt><dd>{{ dishes }} dishes in {{ reading.read_ms }} ms</dd></div>
+  </dl>
+  <nav class="tray" aria-label="Restaurants">
+    {% for card in readable %}
+      <a href="/restaurants/{{ card.id }}" {% if card.id == restaurant.id %}aria-current="page"{% endif %}>{{ card.name | replace("Restaurace ", "") }}</a>
+    {% endfor %}
+  </nav>
+</section>
+
+{% for part in parts %}
+<section class="part">
+  <ol class="source" lang="cs">
+    {% for line in part.lines %}
+      <li{% if line.role %} class="from-{{ line.role }}"{% endif %}{% if line.dish is not none %} data-dish="{{ line.dish }}"{% endif %} style="--i:{{ loop.index0 }}">{{ line.text }}</li>
+    {% endfor %}
+  </ol>
+  <div class="result">
+    {% if part.menu %}
+      <div class="card dishes">
+        <header style="--i:0"><h2>{{ part.menu.day | day_name }}</h2></header>
+        {% if part.menu.dishes %}
+          <ul class="dishes" lang="cs">
+            {% for dish in part.menu.dishes %}
+              <li class="{{ dish.kind }}" data-dish="{{ loop.index0 }}" style="--i:{{ (dish.lines | max) - part.start }}"><span>{{ dish.name }}</span>{% if dish.price %}<b>{{ dish.price }} Kč</b>{% endif %}</li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="note" style="--i:1"{% if part.menu.note %} lang="cs"{% endif %}>{{ part.menu.note or "No lunch menu on this day." }}</p>
+        {% endif %}
+      </div>
+    {% elif part.lines | selectattr("role", "equalto", "week") | list %}
+      <p class="aside">The dates give the week, so last week's menu can never pass for today's.</p>
+    {% else %}
+      <p class="aside">Nothing here is part of the menu.</p>
+    {% endif %}
+  </div>
+</section>
+{% endfor %}
+{% endblock %}

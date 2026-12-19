@@ -1,8 +1,11 @@
-from ...scraper import ImageScraper
+"""Restaurace U Šťura."""
+
+from ...scraper import PictureScraper
 
 
-class UStura(ImageScraper, id="u-stura"):
-    """Posts the lunch menu as a picture (e.g. listopad2.png) on its own 'Polední menu' page."""
+class UStura(PictureScraper, id="u-stura"):
+    """Posts a new picture on its menu page each time."""
+
     name = "Restaurace U Šťura"
-    city, area = "Kravaře", "near Štěpánkovice"
+    city, area = "Kravaře", "near Opava"
     url = "https://www.restauraceustura.cz/poledniacute-menu"

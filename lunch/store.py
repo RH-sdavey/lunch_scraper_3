@@ -1,64 +1,54 @@
-"""Cache of the latest menu per restaurant (a small JSON file) and the polite refresh logic."""
-from __future__ import annotations
+"""The last good menu of every restaurant, kept in memory and in one small JSON file."""
 
-import json
-import os
-import threading
-import time
-from datetime import date, datetime
+import logging
+from dataclasses import dataclass, field
+from pathlib import Path
 
-from .models import Menu
-from .scraper import Scraper
+from pydantic import TypeAdapter, ValidationError
 
-DATA_DIR = os.environ.get("DATA_DIR", os.path.join(os.path.dirname(__file__), "..", "data"))
-CACHE = os.path.join(DATA_DIR, "menus.json")
-MIN_REFRESH_S = 600            # never hit the same restaurant more than once per 10 minutes
-PAUSE_BETWEEN_S = 2            # spread the requests out
+from .models import Entry
 
-_lock = threading.Lock()
+log = logging.getLogger(__name__)
+
+CACHE_VERSION = 5  # goes up when the models change shape, so an older file is read again
 
 
-def load() -> dict:
-    try:
-        with open(CACHE, encoding="utf-8") as f:
-            raw = json.load(f)
-        return {rid: {"menu": Menu.from_dict(v["menu"]), "fetched_at": v["fetched_at"]} for rid, v in raw.items()}
-    except (FileNotFoundError, json.JSONDecodeError, KeyError):
-        return {}
+@dataclass
+class CacheFile:
+    """The file's content."""
+
+    version: int = CACHE_VERSION
+    entries: dict[str, Entry] = field(default_factory=dict)
 
 
-def _save(cache: dict):
-    os.makedirs(DATA_DIR, exist_ok=True)
-    tmp = CACHE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({rid: {"menu": v["menu"].to_dict(), "fetched_at": v["fetched_at"]} for rid, v in cache.items()},
-                  f, ensure_ascii=False, indent=1)
-    os.replace(tmp, CACHE)
+CACHE_FORMAT = TypeAdapter(CacheFile)
 
 
-def refresh(rid: str, today: date | None = None, force: bool = False) -> dict:
-    """Scrape one restaurant (unless it was fetched in the last 10 minutes) and keep the result.
-    A failed scrape keeps the previous good menu and records the error next to it."""
-    today = today or date.today()
-    with _lock:
-        cache = load()
-        prev = cache.get(rid)
-        if prev and not force and time.time() - datetime.fromisoformat(prev["fetched_at"]).timestamp() < MIN_REFRESH_S:
-            return prev
-    menu = Scraper.registry[rid]().scrape(today)
-    with _lock:
-        cache = load()
-        if menu.error and cache.get(rid) and cache[rid]["menu"].days:
-            kept = cache[rid]["menu"]
-            kept.error = menu.error
-            menu = kept
-        cache[rid] = {"menu": menu, "fetched_at": datetime.now().isoformat(timespec="seconds")}
-        _save(cache)
-        return cache[rid]
+class MenuStore:
+    """The entries by restaurant id. It starts from whatever the file holds."""
 
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._entries = self._load()
 
-def refresh_all(today: date | None = None):
-    for i, rid in enumerate(sorted(Scraper.registry)):
-        if i:
-            time.sleep(PAUSE_BETWEEN_S)
-        refresh(rid, today)
+    def get(self, restaurant_id: str) -> Entry | None:
+        """A restaurant's entry, or None before its first check."""
+        return self._entries.get(restaurant_id)
+
+    def put(self, restaurant_id: str, entry: Entry) -> None:
+        """Keep an entry. The file is replaced in one move, so a crash can't leave half of it."""
+        self._entries[restaurant_id] = entry
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        draft = self.path.with_suffix(".tmp")
+        draft.write_bytes(CACHE_FORMAT.dump_json(CacheFile(entries=self._entries), indent=1))
+        draft.replace(self.path)
+
+    def _load(self) -> dict[str, Entry]:
+        try:
+            cache = CACHE_FORMAT.validate_json(self.path.read_bytes())
+        except FileNotFoundError:
+            return {}
+        except ValidationError:
+            log.warning("The menu cache can't be read, so every restaurant is checked again")
+            return {}
+        return cache.entries if cache.version == CACHE_VERSION else {}

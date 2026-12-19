@@ -1,33 +1,43 @@
-import re
-from datetime import date, timedelta
+"""Restaurace U Rady."""
 
-from ...models import DayMenu, Dish
-from ...parsing import clean_dish, find_week, fold, lines_of, price_of, split_by_weekday
+import re
+from datetime import date
+from typing import override
+
+from ...models import DayMenu, Kind
+from ...parsing import Line, clean_dish, days_of_week, dish_from, fold, price_of, require_week
 from ...scraper import PdfScraper
+
+FOOTER = ("po domluve", "coca cola", "salatek", "seznam alergenu")
 
 
 class URady(PdfScraper, id="u-rady"):
-    name = "Restaurace U Rady"
-    city, area = "Ostrava", "Organica · centre"
-    url = "https://restauraceurady.cz/tydenni-menu/"     # the page that links this week's PDF
+    """Numbers its mains in Roman numerals, and lets a long dish run on to a second line."""
 
-    def parse(self, text: str, today: date) -> list[DayMenu]:
-        lines = lines_of(text)
-        week = find_week(lines[0], today)
-        out = []
-        for wd, day_lines in sorted(split_by_weekday(lines).items()):
-            day = DayMenu(day=week + timedelta(days=wd))
-            body = day_lines[1:]
-            for i, l in enumerate(body):
-                f = fold(l)
-                if f.startswith(("po domluve", "coca cola", "salatek", "seznam alergenu")):
+    name = "Restaurace U Rady"
+    city, area = "Ostrava", "city centre"
+    url = "https://restauraceurady.cz/tydenni-menu/"
+
+    @override
+    def parse(self, lines: list[Line], today: date) -> list[DayMenu]:
+        week = require_week(lines[0] if lines else "", today)
+        days = []
+        for day, body in days_of_week(lines, week):
+            for index, line in enumerate(body):
+                text = fold(line)
+                latest = day.dishes[-1] if day.dishes else None
+                if text.startswith(FOOTER):
                     break
-                if "svatek" in f:
-                    day.note = " – ".join(body[i:i + 2])
+                if "svatek" in text:
+                    day.note = " – ".join(body[index : index + 2])
                     break
-                if re.match(r"^[IVX]+\.", l):
-                    day.dishes.append(Dish(clean_dish(l), "main", price_of(l)))
-                elif not day.dishes:
-                    day.dishes.append(Dish(clean_dish(l), "soup"))
-            out.append(day)
-        return out
+                if re.match(r"[IVX]+\.", line):
+                    day.dishes.append(dish_from(line))
+                elif latest is None:
+                    day.dishes.append(dish_from(line, Kind.SOUP))
+                elif latest.kind is Kind.MAIN and latest.price is None:
+                    latest.name += f", {clean_dish(line)}"
+                    latest.price = price_of(line)
+                    latest.lines.append(line.number)
+            days.append(day)
+        return days

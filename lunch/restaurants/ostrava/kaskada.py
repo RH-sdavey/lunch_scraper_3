@@ -1,68 +1,75 @@
-from datetime import date, timedelta
+"""Kaskáda."""
 
-from bs4 import BeautifulSoup
+from collections.abc import Iterator
+from datetime import date
+from typing import override
 
-from ...models import DayMenu, Dish
-from ...parsing import clean_dish, find_week, fold, lines_of, price_of, split_by_weekday
-from ...scraper import Scraper
+from ...errors import LayoutChanged
+from ...models import DayMenu, Dish, Kind
+from ...parsing import Line, days_of_week, dish_from, find_week, fold, price_of, require_week
+from ...scraper import Scraper, soup_of
+
+HEADING = "Obědové menu"
 
 
 class Kaskada(Scraper, id="kaskada"):
+    """Puts each dish's number, name and price on lines of their own."""
+
     name = "Kaskáda"
-    city, area = "Ostrava", "Organica · Nová Karolina"
+    city, area = "Ostrava", "Nová Karolina"
     url = "https://kaskadarestaurant.cz/"
 
-    def block_text(self, raw: bytes) -> str:
-        """The page keeps old weeks hidden in the HTML: pick the newest 'Obědové menu' block."""
-        soup = BeautifulSoup(raw, "lxml")
-        for t in soup(["script", "style"]):
-            t.decompose()
+    @override
+    def find_menu(self, raw: bytes, today: date) -> str:
+        """The newest menu on the page, which keeps old weeks hidden in its HTML."""
         blocks = []
-        for el in soup.find_all(string=lambda s: s and "Obědové menu" in s):
-            node = el.parent
-            while node is not None and "Pátek" not in node.get_text(" "):
-                node = node.parent
-            if node is not None:
-                text = node.get_text("\n")
-                week = find_week(text[:80], date.today())
-                blocks.append((week or date.min, text))
+        for heading in soup_of(raw).find_all(string=lambda text: text and HEADING in text):
+            for block in heading.parents:
+                text = block.get_text("\n")
+                if "Pátek" in text:
+                    blocks.append((find_week(text[:80], today) or date.min, text))
+                    break
         if not blocks:
-            raise LookupError("no 'Obědové menu' block on the page")
-        return max(blocks, key=lambda b: b[0])[1]
+            raise LayoutChanged
+        return max(blocks)[1]
 
-    def parse(self, text: str, today: date) -> list[DayMenu]:
-        lines = lines_of(text)
-        start = next(i for i, l in enumerate(lines) if "Obědové menu" in l)
-        lines = lines[start:]
-        week = find_week(lines[0], today)
-        out = []
-        for wd, day_lines in sorted(split_by_weekday(lines).items()):
-            if wd > 4:
-                continue
-            day = DayMenu(day=week + timedelta(days=wd))
-            body = day_lines[1:]
-            i = 0
-            while i < len(body):
-                l, f = body[i], fold(body[i])
-                if f.startswith("dobrou chut"):
-                    break
-                if "svatek" in f or "jidelniho listku" in f:
-                    day.note = " ".join(x for x in body[i:i + 2] if "svátek" in x.lower() or "lístku" in x.lower()).strip()
-                    break
-                if f.startswith("polevka"):
-                    name = clean_dish(l.split(":", 1)[1] if ":" in l else l)
-                    p = price_of(l) or (price_of(body[i + 1]) if i + 1 < len(body) else None)
-                    day.dishes.append(Dish(name, "soup", p))
-                    i += 2 if price_of(l) is None else 1
-                    continue
-                if l.rstrip(".").isdigit() and i + 1 < len(body):
-                    name = clean_dish(body[i + 1])
-                    p = price_of(body[i + 1]) or (price_of(body[i + 2]) if i + 2 < len(body) else None)
-                    day.dishes.append(Dish(name, "main", p))
-                    i += 3
-                    continue
-                if f.startswith("k menu 3") and day.dishes:
-                    day.dishes[-1].name += " · " + l.split(":", 1)[1].strip()
-                i += 1
-            out.append(day)
-        return out
+    @override
+    def parse(self, lines: list[Line], today: date) -> list[DayMenu]:
+        start = next(index for index, line in enumerate(lines) if HEADING in line)
+        week = require_week(lines[start], today)
+        days = []
+        for day, body in days_of_week(lines[start:], week):
+            if day.day.weekday() < 5:
+                day.note = holiday_note(body)
+                day.dishes = [] if day.note else list(dishes_in(body))
+                days.append(day)
+        return days
+
+
+def holiday_note(body: list[Line]) -> str | None:
+    """The note that replaces a public holiday's dishes."""
+    note = [line for line in body[:3] if "svatek" in fold(line) or "listku" in fold(line)]
+    return " ".join(note) or None
+
+
+def dishes_in(body: list[Line]) -> Iterator[Dish]:
+    """The dishes in one day's lines."""
+    latest = None
+    lines = iter(body)
+    for line in lines:
+        start = fold(line)
+        if start.startswith("dobrou chut"):
+            return
+        if start.startswith("polevka"):
+            price_line = line if price_of(line) else next(lines, line)
+            soup = line.partition(":")[2] or line
+            yield dish_from(line, Kind.SOUP, name=soup, price_line=price_line)
+        elif line.rstrip(".").isdigit():
+            name = next(lines, None)
+            if name is None:
+                return
+            latest = dish_from(name, price_line=None if price_of(name) else next(lines, None))
+            yield latest
+        elif start.startswith("k menu 3") and latest:  # the dessert that comes with the last dish
+            latest.name += f" + {line.partition(':')[2].strip()}"
+            latest.lines.append(line.number)

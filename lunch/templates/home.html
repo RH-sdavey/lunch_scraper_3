@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Lunch on {{ day | day_name }}{% endblock %}
+{% block scripts %}<script src="/static/js/bowl.js" type="module"></script>{% endblock %}
+{% block main %}
+<section class="hero">
+  <canvas id="bowl" aria-hidden="true"></canvas>
+  <div class="read">
+    <h1>What's for lunch?</h1>
+    <p>Every restaurant publishes its menu its own way: a web page, a weekly PDF, a picture, a widget. This reads them all and puts them on one page.</p>
+    <div class="actions">
+      <a class="pad lit" href="#day">See the menus</a>
+      {% if example %}<a class="pad quiet" href="/restaurants/{{ example }}">Watch one being read</a>{% endif %}
+    </div>
+  </div>
+</section>
+{% include "_day.html" %}
+{% endblock %}

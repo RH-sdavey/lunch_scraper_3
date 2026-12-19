@@ -1,42 +1,68 @@
-"""What every restaurant parser produces: plain, structured data (no HTML)."""
-from __future__ import annotations
+"""What reading a restaurant produces: plain, typed data with no HTML in it.
 
-from dataclasses import asdict, dataclass, field
-from datetime import date
+The same classes are the cache file, the JSON API and what the templates draw.
+"""
+
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from enum import StrEnum
+
+
+class Kind(StrEnum):
+    """What a dish is."""
+
+    SOUP = "soup"
+    MAIN = "main"
 
 
 @dataclass
 class Dish:
+    """One dish, and the lines of the restaurant's page it was read from."""
+
     name: str
-    kind: str = "main"            # "soup" | "main"
-    price: int | None = None      # Kč
+    kind: Kind = Kind.MAIN
+    price: int | None = None
+    lines: list[int] = field(default_factory=list)
 
 
 @dataclass
 class DayMenu:
+    """One day's dishes, or the note that explains why there are none."""
+
     day: date
+    line: int | None = None
     dishes: list[Dish] = field(default_factory=list)
-    note: str | None = None       # e.g. "Státní svátek – výběr z jídelního lístku"
+    note: str | None = None
+
+
+@dataclass
+class Reading:
+    """How a menu was read: the text it came from, and how long each step took."""
+
+    text: list[str]
+    size: int
+    fetch_ms: int = 0
+    read_ms: int = 0
 
 
 @dataclass
 class Menu:
-    restaurant: str               # registry id
+    """Everything one restaurant publishes, in whichever form it publishes it."""
+
     days: list[DayMenu] = field(default_factory=list)
+    picture: str | None = None
+    widget: str | None = None
+    reading: Reading | None = None
+
+    def for_day(self, day: date) -> DayMenu | None:
+        """The menu for one day, if the restaurant posted one."""
+        return next((menu for menu in self.days if menu.day == day), None)
+
+
+@dataclass
+class Entry:
+    """The last good menu, and how the latest check went."""
+
+    checked_at: datetime
+    menu: Menu | None = None
     error: str | None = None
-    image: str | None = None      # a restaurant that publishes its menu as a picture
-
-    def for_day(self, d: date) -> DayMenu | None:
-        return next((x for x in self.days if x.day == d), None)
-
-    def to_dict(self) -> dict:
-        out = asdict(self)
-        for x in out["days"]:
-            x["day"] = x["day"].isoformat()
-        return out
-
-    @classmethod
-    def from_dict(cls, d: dict) -> "Menu":
-        days = [DayMenu(day=date.fromisoformat(x["day"]), note=x.get("note"),
-                        dishes=[Dish(**dish) for dish in x["dishes"]]) for x in d.get("days", [])]
-        return cls(restaurant=d["restaurant"], days=days, error=d.get("error"), image=d.get("image"))

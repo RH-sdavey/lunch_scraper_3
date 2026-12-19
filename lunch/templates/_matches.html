@@ -1,0 +1,12 @@
+{% if words and words.strip() %}
+  {% if matches %}
+    <ul class="matches">
+      {% for match in matches %}
+        <li><a href="/?day={{ match.day }}#card-{{ match.restaurant_id }}"><span lang="cs">{{ match.dish.name }}</span>
+          <small>{{ match.day.strftime("%A") }}, {{ match.restaurant }}{% if match.dish.price %}, {{ match.dish.price }} Kč{% endif %}</small></a></li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="when">No dish with “{{ words.strip() }}” this week. Try one word, such as a meat or a side.</p>
+  {% endif %}
+{% endif %}

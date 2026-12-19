@@ -1,33 +1,44 @@
+"""Paleta."""
+
 import re
 from datetime import date
+from typing import override
 
-from ...models import DayMenu, Dish
-from ...parsing import MONTHS, clean_dish, lines_of, price_of, weekday_of
+from ...models import DayMenu, Kind
+from ...parsing import LONG_DATE, MONTHS, Line, dish_from, fold, price_of, weekday_of
 from ...scraper import Scraper
 
 
 class Paleta(Scraper, id="paleta"):
+    """Dates every day in full, and puts each price on the line after its dish."""
+
     name = "Paleta"
-    city, area = "Ostrava", "Organica"
+    city, area = "Ostrava", "Ostrava"
     url = "https://www.paletarestaurant.cz/menu/menu.php"
     website = "https://www.paletarestaurant.cz/"
 
-    # Every day heading carries its full date: "Pondělí, 9. listopadu 2026"
-    DAY = re.compile(r"^\w+,\s*(\d{1,2})\.\s*(" + "|".join(MONTHS) + r")\s*(\d{4})", re.I)
-
-    def parse(self, text: str, today: date) -> list[DayMenu]:
-        out, day, pending = [], None, None
-        for l in lines_of(text):
-            m = self.DAY.match(l)
-            if m and weekday_of(l) is not None:
-                day = DayMenu(day=date(int(m.group(3)), MONTHS[m.group(2).lower()], int(m.group(1))))
-                out.append(day)
-                pending = None
-            elif day is None:
+    @override
+    def parse(self, lines: list[Line], today: date) -> list[DayMenu]:
+        days: list[DayMenu] = []
+        waiting = None  # a dish still missing its price
+        for line in lines:
+            heading = LONG_DATE.search(line) if weekday_of(line) is not None else None
+            if heading:
+                day, month, year = heading.groups()
+                when = date(int(year or today.year), MONTHS[month.lower()], int(day))
+                days.append(DayMenu(day=when, line=line.number))
+                waiting = None
+            elif not days:
                 continue
-            elif re.fullmatch(r"\d{2,4}\s*Kč", l) and pending:
-                day.dishes.append(Dish(pending, "main", price_of(l)))
-                pending = None
+            elif re.fullmatch(r"\d{2,4}\s*Kč", line):
+                if waiting:
+                    days[-1].dishes.append(
+                        dish_from(waiting, price=price_of(line), price_line=line)
+                    )
+                waiting = None
+            elif "polevka" in fold(line) and not days[-1].dishes:
+                name = re.sub(r"\(.*", "", line)  # "(soup is FREE with a menu)"
+                days[-1].dishes.append(dish_from(line, Kind.SOUP, name=name))
             else:
-                pending = clean_dish(l)
-        return out
+                waiting = line
+        return days

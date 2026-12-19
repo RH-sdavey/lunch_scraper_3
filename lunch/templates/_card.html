@@ -1,40 +1,42 @@
-<article class="card {{ 'empty' if not (c.embed or c.image or (c.day and c.day.dishes)) }}" id="card-{{ c.id }}">
+<article class="card {{ card.state }}" id="card-{{ card.id }}">
   <header>
     <div>
-      <h2><a href="{{ c.website }}" target="_blank" rel="noopener">{{ c.name }}</a></h2>
-      <div class="area">{{ c.area }}</div>
+      <h3><a href="{{ card.website }}" target="_blank" rel="noopener">{{ card.name }}</a></h3>
+      <p>{{ card.city }}{% if card.area != card.city %}, {{ card.area }}{% endif %}</p>
     </div>
-    {% if not c.embed %}<button class="refresh" title="Check {{ c.name }} again" aria-label="Check {{ c.name }} again"
-            hx-post="/restaurants/{{ c.id }}/refresh?day={{ selected }}" hx-target="#card-{{ c.id }}" hx-swap="outerHTML">↻</button>{% endif %}
+    {% if not card.widget %}
+      <button class="again" type="button" aria-label="Check {{ card.name }} again" title="Check again"
+              hx-post="/restaurants/{{ card.id }}/refresh?day={{ day }}" hx-target="#card-{{ card.id }}" hx-swap="outerHTML" hx-disabled-elt="this">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.2"/><path d="M20 5v6h-6"/></svg>
+      </button>
+    {% endif %}
   </header>
 
-  {% if c.embed %}
-    <iframe class="embed" src="{{ c.embed_url }}" height="{{ c.embed_height }}" loading="lazy"
-            title="{{ c.name }} daily menu"></iframe>
-    <p class="checked">Shown with the restaurant's own Menicka.cz widget</p>
-  {% elif c.image %}
-    <a href="{{ c.image }}" target="_blank" rel="noopener"><img class="menu-img" src="{{ c.image }}" alt="{{ c.name }} lunch menu" loading="lazy"></a>
-    <p class="checked">The restaurant posts its menu as a picture · tap to enlarge</p>
-  {% elif c.day and c.day.dishes %}
-    <ol class="menu">
-      {% set ns = namespace(n=0) %}
-      {% for d in c.day.dishes %}
-        {% if d.kind == 'soup' %}
-          <li class="soup"><span class="name">🍲 {{ d.name }}</span>{% if d.price %}<span class="dots"></span><span class="price">{{ d.price }} Kč</span>{% endif %}</li>
-        {% else %}
-          {% set ns.n = ns.n + 1 %}
-          <li><span class="name"><b>{{ ns.n }}.</b> {{ d.name }}</span>{% if d.price %}<span class="dots"></span><span class="price">{{ d.price }} Kč</span>{% endif %}</li>
-        {% endif %}
+  {% if card.picture %}
+    <a href="{{ card.picture }}" target="_blank" rel="noopener"><img src="{{ card.picture }}" alt="The lunch menu of {{ card.name }}, posted as a picture" loading="lazy" referrerpolicy="no-referrer"></a>
+  {% elif card.widget %}
+    <iframe src="{{ card.widget }}" loading="lazy" title="The lunch menu of {{ card.name }}"></iframe>
+  {% elif card.dishes %}
+    <ul class="dishes" lang="cs">
+      {% for dish in card.dishes %}
+        <li class="{{ dish.kind }}"><span>{{ dish.name }}</span>{% if dish.price %}<b>{{ dish.price }} Kč</b>{% endif %}</li>
       {% endfor %}
-    </ol>
-  {% elif c.day and c.day.note %}
-    <p class="note">{{ c.day.note }}</p>
-  {% elif c.has_week %}
-    <p class="note">No lunch menu for this day.</p>
+    </ul>
+  {% elif card.note %}
+    <p class="note" lang="cs">{{ card.note }}</p>
+  {% elif card.state == "closed" %}
+    <p class="note">No lunch menu on this day.</p>
+  {% elif not card.checked_at %}
+    <p class="note">Not checked yet. Give it a moment, then check again.</p>
   {% else %}
     <p class="note">This week's menu isn't up yet.</p>
   {% endif %}
 
-  {% if c.error %}<p class="error">Last check failed, the site may have changed: {{ c.error }}</p>{% endif %}
-  {% if c.fetched_at %}<p class="checked">Checked {{ c.fetched_at[11:16] }}{% if c.fetched_at[:10] != selected %} on {{ c.fetched_at[8:10] }}.{{ c.fetched_at[5:7] }}.{% endif %}</p>{% endif %}
+  {% if card.error %}<p class="error">{{ card.error }}{% if card.state.has_food %} This is the last menu that was read.{% endif %}</p>{% endif %}
+  <footer>
+    {% if card.readable %}<a href="/restaurants/{{ card.id }}">See how it was read</a>
+    {% elif card.picture %}<span>Posted as a picture, so check its dates</span>
+    {% elif card.widget %}<span>The restaurant's own widget</span>{% endif %}
+    {% if card.checked_at and not card.widget %}<time datetime="{{ card.checked_at.isoformat() }}">Checked {% if card.checked_at.date() != today %}{{ card.checked_at.day }} {{ card.checked_at.strftime("%B") }}, {% endif %}{{ card.checked_at.strftime("%H:%M") }}</time>{% endif %}
+  </footer>
 </article>

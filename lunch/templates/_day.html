@@ -1,0 +1,47 @@
+{% set meaning = {"dishes": "menu posted", "picture": "posted as a picture", "widget": "shown in a widget", "closed": "no lunch menu", "waiting": "not posted"} %}
+<section class="day" id="day" hx-history-elt>
+  <div class="side">
+    <h2>{{ day | day_name }}</h2>
+    {% if opened_by_itself and day != wanted %}
+      <p class="when">Nobody has posted {{ wanted | day_name }} yet, so this is the latest menu.</p>
+    {% elif relative != day.strftime("%A") %}
+      <p class="when">{{ relative }}</p>
+    {% endif %}
+
+    <table class="week">
+      <caption class="unseen">Who has posted a menu this week</caption>
+      <thead>
+        <tr>
+          <td></td>
+          {% for weekday in week %}
+            <th scope="col"><a id="to-{{ weekday }}" href="/?day={{ weekday }}" aria-label="{{ weekday | day_name }}" {% if weekday == day %}aria-current="date"{% endif %}
+                hx-get="/?day={{ weekday }}" hx-select="#day" hx-target="#day" hx-swap="outerHTML show:none" hx-push-url="true">{{ weekday.strftime("%a") }}<span>{{ weekday.day }}</span></a></th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <th scope="row">{{ row.name | replace("Restaurace ", "") }}</th>
+            {% for state in row.states %}
+              <td{% if week[loop.index0] == day %} class="chosen"{% endif %}><i class="key {{ state }}"></i><span class="unseen">{{ meaning[state] }}</span></td>
+            {% endfor %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="legend"><span><i class="key dishes"></i>Menu read</span><span><i class="key picture"></i>Picture or widget</span></p>
+
+    <form class="search" action="/" method="get" role="search">
+      <label for="q">Find a dish this week</label>
+      <input type="hidden" name="day" value="{{ day }}">
+      <input id="q" type="search" name="q" value="{{ words or '' }}" maxlength="60" placeholder="gulas finds guláš" autocomplete="off"
+             hx-get="/search" hx-trigger="input changed delay:200ms, search" hx-include="closest form" hx-target="#matches" hx-sync="this:replace">
+    </form>
+    <div id="matches" aria-live="polite">{% include "_matches.html" %}</div>
+  </div>
+
+  <div class="cards">
+    {% for card in cards %}{% include "_card.html" %}{% endfor %}
+  </div>
+</section>

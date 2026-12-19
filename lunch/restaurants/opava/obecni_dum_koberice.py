@@ -1,10 +1,12 @@
-from ...scraper import EmbedScraper
+"""Obecní dům Kobeřice."""
+
+from ...scraper import WidgetScraper
 
 
-class ObecniDumKoberice(EmbedScraper, id="obecni-dum-koberice"):
-    """Their daily menu only exists in the Menicka.cz widget on their own page, so the card
-    embeds that widget. Prices from their ordering site: menu 1/2/3 = 139/149/159 Kč, soup 20 Kč."""
+class ObecniDumKoberice(WidgetScraper, id="obecni-dum-koberice"):
+    """Publishes its dishes only in the Menicka.cz widget on its own page."""
+
     name = "Obecní dům Kobeřice"
-    city, area = "Kobeřice", "near Štěpánkovice"
+    city, area = "Kobeřice", "near Opava"
     url = "https://restauracekoberice.cz/denni-menu/"
-    embed_url = "https://www.menicka.cz/api/iframe/?id=6942&size=16"
+    widget = "https://www.menicka.cz/api/iframe/?id=6942&size=16"
